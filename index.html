@@ -87,6 +87,25 @@ td .btn{margin:2px}
 .modal .acts{display:flex;gap:8px;justify-content:space-between;margin-top:16px;flex-wrap:wrap}
 .modal .acts .right{display:flex;gap:8px;margin-left:auto}
 .ro{font-size:14px;padding:4px 0}
+.nb{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:var(--danger);color:#fff;font-size:11px;font-weight:700;margin-left:2px}
+.st.rel{background:#e67e22}
+.relp{border-left:5px solid #e67e22}
+.relrow{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)}.relrow .body{flex:1;cursor:pointer}
+.ech{display:flex;gap:10px;justify-content:space-between;align-items:center;padding:7px 10px;border-left:4px solid var(--c);background:var(--bg);border-radius:8px;margin-bottom:6px;cursor:pointer;font-size:14px}
+.ech .due{white-space:nowrap;font-weight:600;font-size:13px}.ech.late .due{color:var(--danger)}.ech.soon .due{color:var(--warn)}
+.frais{margin-top:12px;border-top:1px solid var(--line);padding-top:4px}
+.fline{display:flex;align-items:center;gap:8px;font-size:13px;padding:5px 0;border-bottom:1px dashed var(--line)}
+.fline span{flex:1;min-width:0}.fline b{white-space:nowrap}
+.fadd{display:grid;grid-template-columns:1fr;gap:6px;margin-top:8px}
+@media(min-width:520px){.fadd{grid-template-columns:1.1fr 1.6fr 1fr auto}}
+.icon{border:none;background:none;color:var(--muted);cursor:pointer;font-size:16px;padding:0 4px}
+.sb{display:inline-block;font-size:11px;padding:0 7px;border-radius:9px;white-space:nowrap;background:var(--line);color:var(--ink)}
+.sb.v{background:var(--ok);color:#fff}.sb.r{background:var(--danger);color:#fff}.sb.p{background:var(--warn);color:#fff}
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:8px 0 12px}
+.kpis div{background:var(--bg);border-radius:10px;padding:10px}.kpis span{display:block;font-size:12px;color:var(--muted)}.kpis b{font-size:18px}
+td.num,th.num{text-align:right;white-space:nowrap}
+.acts2{white-space:nowrap;text-align:right}
+.tbl.w table{min-width:900px}.tbl.m table{min-width:560px}
 .back{border:none;background:none;color:var(--accent);cursor:pointer;padding:4px 0;margin-bottom:8px;font-weight:600}
 .person{margin-top:14px}
 .person h4{margin:0 0 6px;font-size:14px;display:flex;align-items:center;gap:6px}
@@ -128,7 +147,7 @@ var MOISL=['janvier','février','mars','avril','mai','juin','juillet','août','s
 var STATUTS=['À faire','En cours','Fait'];
 var CRENEAUX=['Matin','Après-midi','Journée'];
 var S={token:null,me:null,users:[],dossiers:[],tasks:[],today:'',monday:null,tab:'mine',team:'all',menu:false,busy:0,
-  acts:null,act:null,actTasks:[],actFilter:'all',pres:null,day:null,month:null,sites:null,heureLimite:'08:00',heuresJour:8,pauseDebut:'12:30',pauseFin:'14:00',stream:null};
+  acts:null,act:null,actTasks:[],actFilter:'all',pres:null,day:null,month:null,sites:null,heureLimite:'08:00',heuresJour:8,pauseDebut:'12:30',pauseFin:'14:00',stream:null,fin:null,budgets:null,cats:[],rel:{},nbRel:0,mine:null};
 
 /* ---------- utilitaires ---------- */
 function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){return null}}
@@ -155,6 +174,7 @@ function canEdit(t){return t.userId===S.me.id||canManage(t.dossierId)}
 function pct(l){if(!l.length)return 0;return Math.round(100*l.filter(function(t){return t.statut==='Fait'}).length/l.length)}
 function isLate(t){return t.statut!=='Fait'&&(t.dateFin||t.date)<S.today}
 function todayIso(){return S.today||iso(new Date())}
+function fmtF(n){if(n==null||isNaN(n))return'—';return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g,' ')+' F'}
 function fmtDur(m){if(m==null||isNaN(m))return'—';m=Math.max(0,Math.round(m));return Math.floor(m/60)+' h '+pad(m%60)}
 function nowMin(){var d=new Date();return d.getHours()*60+d.getMinutes()}
 function hm(h){var x=String(h||'').split(':');return(+x[0])*60+(+x[1])}
@@ -258,7 +278,7 @@ function renderChangePin(force){
 function load(silent){
   var from=iso(S.monday),to=iso(addDays(S.monday,6));
   return api('apiData',S.token,from,to).then(function(d){
-    S.me=d.me;S.users=d.users;S.dossiers=d.dossiers;S.tasks=d.tasks;S.today=d.today;
+    S.me=d.me;S.users=d.users;S.dossiers=d.dossiers;S.tasks=d.tasks;S.today=d.today;S.rel=Object.assign(S.rel||{},d.relances||{});S.nbRel=d.nbRelances||0;
     if(S.me.changerPin){renderChangePin(true);return}
     if(S.tab==='admin'&&!isAdmin())S.tab='mine';
     if(!silent||$('modal').classList.contains('hidden'))renderMain();
@@ -270,11 +290,14 @@ function loadTab(silent){
   if(S.tab==='acts')p=loadActs();
   else if(S.tab==='pres')p=loadPres();
   else if(S.tab==='admin')p=loadAdmin();
+  else if(S.tab==='fin')p=loadFin();
+  else if(S.tab==='mine')p=api('apiMyTasks',S.token).then(function(r){S.mine=r;S.nbRel=r.relances.length});
   if(p)return p.then(function(){if(!silent||$('modal').classList.contains('hidden'))renderMain()}).catch(function(e){if(e.message!=='SESSION')toast(e.message)});
 }
 function loadActs(){
   var ps=[api('apiActivities',S.token).then(function(a){S.acts=a})];
-  if(S.act)ps.push(api('apiActivity',S.token,S.act).then(function(r){S.actTasks=r.tasks;S.today=r.today}));
+  if(S.act)ps.push(api('apiActivity',S.token,S.act).then(function(r){S.actTasks=r.tasks;S.today=r.today;S.rel=Object.assign(S.rel||{},r.relances||{})}));
+  if(S.act&&isAdmin())ps.push(api('apiBudgets',S.token).then(function(b){S.budgets=b}));
   return Promise.all(ps);
 }
 function loadPres(){
@@ -285,6 +308,11 @@ function loadPres(){
   }
   return Promise.all(ps);
 }
+function loadFin(){
+  var ps=[api('apiExpenses',S.token,iso(S.monday),iso(addDays(S.monday,6))).then(function(r){S.fin=r.lignes;S.cats=r.categories})];
+  if(isAdmin())ps.push(api('apiBudgets',S.token).then(function(b){S.budgets=b}));
+  return Promise.all(ps);
+}
 function loadAdmin(){return api('apiSites',S.token).then(function(r){S.sites=r.sites;S.heureLimite=r.heureLimite;S.heuresJour=r.heuresJour;S.pauseDebut=r.pauseDebut;S.pauseFin=r.pauseFin})}
 
 /* ---------- écran principal ---------- */
@@ -293,10 +321,10 @@ function renderMain(){
     '<div class="me"><span class="chip" data-a="menu"><span class="dot" style="--c:'+esc(S.me.couleur)+'"></span>'+esc(S.me.nom)+' ▾</span>'+
     (S.menu?'<div class="menu"><button data-a="pin">Changer mon code</button><button data-a="refresh">Actualiser</button><button data-a="logout">Se déconnecter</button></div>':'')+
     '</div></header>';
-  var tabs=[['mine','Mon planning'],['acts','Activités'],['team','Équipe'],['pres','Présence']];
+  var tabs=[['mine','Mon planning'],['acts','Activités'],['team','Équipe'],['fin','Finances'],['pres','Présence']];
   if(isAdmin())tabs.push(['admin','Administration']);
-  h+='<div class="tabs">'+tabs.map(function(t){return'<button data-a="tab" data-v="'+t[0]+'" class="'+(S.tab===t[0]?'on':'')+'">'+t[1]+'</button>'}).join('')+'</div>';
-  if(S.tab==='mine'||S.tab==='team'){
+  h+='<div class="tabs">'+tabs.map(function(t){return'<button data-a="tab" data-v="'+t[0]+'" class="'+(S.tab===t[0]?'on':'')+'">'+t[1]+(t[0]==='mine'&&S.nbRel?' <span class="nb">'+S.nbRel+'</span>':'')+'</button>'}).join('')+'</div>';
+  if(S.tab==='mine'||S.tab==='team'||S.tab==='fin'){
     var mon=S.monday,sat=addDays(mon,5);
     h+='<div class="weeknav"><button class="btn small" data-a="prev">◀</button><span class="lbl">Semaine du '+mon.getDate()+' '+MOIS[mon.getMonth()]+' au '+sat.getDate()+' '+MOIS[sat.getMonth()]+' '+sat.getFullYear()+'</span>'+
       '<button class="btn small" data-a="next">▶</button><button class="btn small" data-a="thisweek">Cette semaine</button></div>';
@@ -305,6 +333,7 @@ function renderMain(){
   else if(S.tab==='team')h+=teamHTML();
   else if(S.tab==='acts')h+=S.act?actHTML():actsHTML();
   else if(S.tab==='pres')h+=presHTML();
+  else if(S.tab==='fin')h+=finHTML();
   else h+=mineHTML();
   h+='</div>';
   $('app').innerHTML=h;
@@ -323,7 +352,35 @@ function mineHTML(){
       '<div class="meta">'+(d.echeance?'Échéance : '+fmtShort(d.echeance):'&nbsp;')+'</div><div class="bar"><i style="width:'+q+'%"></i></div></div>';
   });
   h+='</div>';
-  return h+daysHTML(mine,false,S.me.id);
+  return relEchHTML()+h+daysHTML(mine,false,S.me.id);
+}
+function relEchHTML(){
+  var m=S.mine;if(!m)return'';
+  var h='';
+  if(m.relances.length){
+    h+='<div class="panel relp"><h3>🔔 Relances ('+m.relances.length+')</h3>';
+    m.relances.forEach(function(r){
+      h+='<div class="relrow"><div class="body" data-a="open" data-id="'+esc(r.tacheId)+'"><b>'+esc(r.titre)+'</b><div class="sub">'+esc(r.message)+'</div>'+
+        '<div class="sub">De '+esc(r.de)+' · le '+esc(r.date.slice(8,10)+'/'+r.date.slice(5,7)+' à '+r.date.slice(11))+' · échéance '+fmtShort(r.echeance)+'</div></div>'+
+        '<button class="btn small" data-a="relvu" data-id="'+esc(r.id)+'">J\'ai vu</button></div>';
+    });
+    h+='</div>';
+  }
+  var td=todayIso(),in7=iso(addDays(parseIso(td),7));
+  var open=m.tasks.slice().sort(function(a,b){return(a.dateFin||a.date).localeCompare(b.dateFin||b.date)});
+  if(!open.length)return h;
+  var groups=[['En retard',function(t){return(t.dateFin||t.date)<td},'late'],['Échéance dans les 7 jours',function(t){var e=t.dateFin||t.date;return e>=td&&e<=in7},'soon'],['Plus tard',function(t){return(t.dateFin||t.date)>in7},'']];
+  h+='<div class="panel"><h3>Mes échéances <span class="sub" style="font-weight:400">'+open.length+' tâche(s) à faire</span></h3>';
+  groups.forEach(function(g){
+    var l=open.filter(g[1]);if(!l.length)return;
+    var lim=g[2]===''&&!S.allEch?5:999;
+    h+='<div class="slot"><span>'+g[0]+' ('+l.length+')</span></div>';
+    l.slice(0,lim).forEach(function(t){var d=dossier(t.dossierId),e=t.dateFin||t.date,r=S.rel[t.id];
+      h+='<div class="ech '+g[2]+'" style="--c:'+esc(d.couleur)+'" data-a="open" data-id="'+esc(t.id)+'"><div><b>'+esc(t.titre)+'</b><div class="sub">'+esc(d.nom)+
+        (t.dateFin?' · du '+fmtShort(t.date):'')+(t.statut==='En cours'?' · en cours':'')+(r?' · relancé':'')+'</div></div><span class="due">'+fmtDS(e)+'</span></div>'});
+    if(l.length>lim)h+='<button class="btn small" data-a="allech">Voir les '+l.length+' tâches</button>';
+  });
+  return h+'</div>';
 }
 
 function teamHTML(){
@@ -343,7 +400,15 @@ function teamHTML(){
 }
 
 function daysHTML(list,showOwner,addFor){
-  var today=todayIso(),h='<div class="days">';
+  var today=todayIso(),h='';
+  var multi=list.filter(function(t){return t.dateFin&&t.dateFin!==t.date});
+  list=list.filter(function(t){return!(t.dateFin&&t.dateFin!==t.date)});
+  if(multi.length){
+    multi.sort(function(a,b){return a.dateFin.localeCompare(b.dateFin)});
+    if(showOwner)multi.sort(function(a,b){return user(a.userId).nom.localeCompare(user(b.userId).nom)||a.dateFin.localeCompare(b.dateFin)});
+    h+='<div class="panel"><h3>Tâches sur plusieurs jours cette semaine ('+multi.length+')</h3>'+multi.map(function(t){return taskHTML(t,showOwner,true)}).join('')+'</div>';
+  }
+  h+='<div class="days">';
   function onDay(di){return list.filter(function(t){return t.date<=di&&(t.dateFin||t.date)>=di})}
   for(var i=0;i<7;i++){
     var d=addDays(S.monday,i),di=iso(d),l=onDay(di);
@@ -365,7 +430,8 @@ function daysHTML(list,showOwner,addFor){
 function taskHTML(t,showOwner,showAct,showDate){
   var d=dossier(t.dossierId),u=user(t.userId),ed=canEdit(t);
   var tags=(t.statut==='En cours'?'<span class="st">En cours</span>':'')+(isLate(t)?'<span class="st late">En retard</span>':'')+
-    (t.dateFin&&!showDate?'<span class="st range">'+fmtShort(t.date)+' → '+fmtShort(t.dateFin)+'</span>':'');
+    (t.dateFin&&!showDate?'<span class="st range">'+fmtShort(t.date)+' → '+fmtShort(t.dateFin)+'</span>':'')+
+    (S.rel[t.id]?'<span class="st rel" title="'+esc(S.rel[t.id].message)+'">Relancé'+(S.rel[t.id].n>1?' ×'+S.rel[t.id].n:'')+(canManage(t.dossierId)&&t.userId!==S.me.id?(S.rel[t.id].vu?' · vu':' · non vu'):'')+'</span>':'');
   var head=(showOwner?'<span class="owner"><span class="dot" style="--c:'+esc(u.couleur)+'"></span>'+esc(u.nom)+'</span>':'')+(showAct?esc(d.nom):'')+
     (showDate?'<span class="owner">'+fmtRange(t)+' · '+esc(t.creneau)+'</span>':'');
   return '<div class="task'+(t.statut==='Fait'?' done':'')+'" style="--c:'+esc(d.couleur)+'">'+
@@ -401,12 +467,14 @@ function actHTML(){
   var h='<button class="back" data-a="backacts">← Toutes les activités</button>';
   h+='<div class="panel" style="border-left:5px solid '+esc(a.couleur)+'"><h3>'+esc(a.nom)+
     '<span>'+(isAdmin()?'<button class="btn small" data-a="dos-edit" data-id="'+esc(a.id)+'">Modifier</button> ':'')+
+    (canManage(a.id)&&tasks.filter(function(t){return isLate(t)&&t.userId!==S.me.id}).length?'<button class="btn small" data-a="rellate">🔔 Relancer les retards ('+tasks.filter(function(t){return isLate(t)&&t.userId!==S.me.id}).length+')</button> ':'')+
     '<button class="btn small primary" data-a="addact">+ Ajouter une tâche</button></span></h3>';
   var info=[];
   if(a.debut||a.echeance)info.push((a.debut?'Du '+fmtShort(a.debut)+' ':'')+(a.echeance?'Échéance : '+fmtShort(a.echeance)+' '+a.echeance.slice(0,4):''));
   if(a.responsable)info.push('Responsable : '+esc(user(a.responsable).nom));
   if(info.length)h+='<p class="sub">'+info.join(' · ')+'</p>';
   if(a.description)h+='<p class="sub" style="white-space:pre-wrap">'+esc(a.description)+'</p>';
+  if(isAdmin()&&S.budgets){var bg=S.budgets.filter(function(x){return x.id===a.id})[0];if(bg)h+=budgetLine(bg)}
   h+='<div class="row" style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px"><b>Avancement</b><span>'+
     tasks.filter(function(t){return t.statut==='Fait'}).length+' / '+tasks.length+' tâches · '+q+' %'+(late?' · <span style="color:var(--danger)">'+late+' en retard</span>':'')+'</span></div>'+
     '<div class="bar" style="--c:'+esc(a.couleur)+'"><i style="width:'+q+'%"></i></div>';
@@ -598,6 +666,142 @@ function doPointage(type){
   });
 }
 
+/* ---------- relances ---------- */
+function relanceForm(list){
+  var one=list.length===1,t=list[0];
+  var def=one?'Merci de faire le point sur la tâche « '+t.titre+' » (échéance '+fmtShort(t.dateFin||t.date)+').':'';
+  openModal('<div class="box"><h1>Relancer</h1><p>'+(one?esc(user(t.userId).nom)+' · '+esc(t.titre):list.length+' tâches en retard · '+
+    list.map(function(x){return user(x.userId).nom}).filter(function(v,i,a){return a.indexOf(v)===i}).map(esc).join(', '))+'</p>'+
+    '<label>Message (visible dans l\'application de la personne)</label><textarea id="rmsg" maxlength="500" placeholder="'+(one?'':'Laissez vide pour un message automatique par tâche')+'">'+esc(def)+'</textarea>'+
+    '<p class="sub" style="margin-top:6px">La relance apparaît dans « Mon planning » de la personne, avec un compteur sur l\'onglet. Vous verrez si elle l\'a vue.</p>'+
+    '<div class="err" id="rerr"></div><div class="acts"><div class="right"><button class="btn" id="rx2">Annuler</button><button class="btn primary" id="rok2">Envoyer la relance</button></div></div></div>');
+  $('rx2').onclick=closeModal;
+  $('rok2').onclick=function(){$('rok2').disabled=true;
+    api('apiRelancer',S.token,list.map(function(x){return x.id}),$('rmsg').value).then(function(r){closeModal();toast(r.envoyees+' relance(s) envoyée(s).');load()})
+      .catch(function(e){$('rerr').textContent=e.message;$('rok2').disabled=false})};
+}
+
+/* ---------- finances ---------- */
+function stBadge(st){var c=st==='Validé'?'v':st==='Rejeté'?'r':st==='Proposé'?'p':'';return'<span class="sb '+c+'">'+esc(st==='Proposé'?'À valider':st)+'</span>'}
+function sumBy(l,f){return l.reduce(function(s,e){return s+(f(e)||0)},0)}
+function budgetLine(b){
+  if(b.budget==null)return'<p class="sub">Budget : non défini'+(b.engage?' · engagé '+fmtF(b.engage):'')+'</p>';
+  var q=b.budget>0?Math.round(100*b.engage/b.budget):0;
+  return'<div style="display:flex;justify-content:space-between;font-size:13px;margin:6px 0 4px"><b>Budget</b><span>'+fmtF(b.engage)+' engagés sur '+fmtF(b.budget)+' · reste '+
+    '<b style="color:'+(b.reste<0?'var(--danger)':'inherit')+'">'+fmtF(b.reste)+'</b></span></div><div class="bar" style="--c:'+(q>100?'var(--danger)':q>85?'var(--warn)':'var(--ok)')+';margin-bottom:10px"><i style="width:'+Math.min(100,q)+'%"></i></div>';
+}
+function expRow(e,adm){
+  var d=dossier(e.dossierId),u=user(e.userId),act='';
+  if(e.statut!=='Validé')act+='<button class="btn small" data-a="exp-edit" data-id="'+esc(e.id)+'">Modifier</button>';
+  if(adm&&e.statut==='Proposé')act+='<button class="btn small ok" data-a="exp-ok" data-id="'+esc(e.id)+'">Valider</button><button class="btn small" data-a="exp-no" data-id="'+esc(e.id)+'">Rejeter</button>';
+  if(e.statut==='Validé')act+='<button class="btn small'+(e.reel==null?' primary':'')+'" data-a="exp-reel" data-id="'+esc(e.id)+'">'+(e.reel==null?'Saisir le réel':'Modifier le réel')+'</button>';
+  if(adm&&e.statut==='Validé')act+='<button class="btn small" data-a="exp-edit" data-id="'+esc(e.id)+'">Modifier</button>';
+  var ecart=e.reel!=null?e.reel-e.prevu:null;
+  return'<tr><td>'+fmtDS(e.date)+'</td>'+(adm?'<td><span class="dot" style="--c:'+esc(u.couleur)+'"></span> '+esc(u.nom)+'</td>':'')+
+    '<td><span class="dot" style="--c:'+esc(d.couleur)+'"></span> '+esc(d.nom)+(e.tache?'<br><span class="sub">'+esc(e.tache)+'</span>':'')+'</td>'+
+    '<td>'+esc(e.categorie)+'<br><span class="sub">'+esc(e.libelle)+'</span></td><td class="num">'+fmtF(e.prevu)+'</td><td>'+stBadge(e.statut)+
+    (e.statut==='Rejeté'&&e.commentaire?'<br><span class="sub">'+esc(e.commentaire)+'</span>':'')+'</td>'+
+    '<td class="num">'+(e.reel!=null?fmtF(e.reel)+(ecart?'<br><span class="sub" style="color:'+(ecart>0?'var(--danger)':'var(--ok)')+'">'+(ecart>0?'+':'')+fmtF(ecart)+'</span>':''):'—')+
+    (e.justif?'<br><span class="sub">'+esc(e.justif)+'</span>':'')+'</td><td class="acts2">'+act+'</td></tr>';
+}
+function finHTML(){
+  if(!S.fin)return'<div class="empty">Chargement…</div>';
+  var adm=isAdmin(),l=S.fin,mon=S.monday,sat=addDays(mon,5);
+  var prop=l.filter(function(e){return e.statut==='Proposé'}),val=l.filter(function(e){return e.statut==='Validé'});
+  var h='<div class="panel"><h3>'+(adm?'Demande de fonds de la semaine':'Mes frais de la semaine')+'<span>'+
+    (adm&&prop.length?'<button class="btn small ok" data-a="exp-okall">Tout valider ('+prop.length+')</button> ':'')+
+    (adm?'<button class="btn small" data-a="fincsv">Exporter (Excel)</button> ':'')+'<button class="btn small primary" data-a="exp-new">+ Ajouter un frais</button></span></h3>'+
+    '<p class="sub">Du '+mon.getDate()+' '+MOIS[mon.getMonth()]+' au '+sat.getDate()+' '+MOIS[sat.getMonth()]+' · '+
+    (adm?'les frais sont proposés par chacun sur ses tâches ; validez-les pour constituer la demande de fonds.':'ajoutez vos frais depuis vos tâches (ou ici) ; ils sont envoyés à l\'administrateur pour validation.')+'</p>';
+  h+='<div class="kpis"><div><span>À valider</span><b>'+fmtF(sumBy(prop,function(e){return e.prevu}))+'</b></div>'+
+    '<div><span>Validé (à décaisser)</span><b>'+fmtF(sumBy(val,function(e){return e.prevu}))+'</b></div>'+
+    '<div><span>Dépensé (réel)</span><b>'+fmtF(sumBy(val,function(e){return e.reel}))+'</b></div>'+
+    '<div><span>Rejeté</span><b>'+fmtF(sumBy(l.filter(function(e){return e.statut==='Rejeté'}),function(e){return e.prevu}))+'</b></div></div>';
+  if(!l.length)h+='<div class="empty">Aucun frais cette semaine.</div>';
+  else h+='<div class="tbl w"><table><tr><th>Date</th>'+(adm?'<th>Personne</th>':'')+'<th>Activité / tâche</th><th>Frais</th><th class="num">Prévu</th><th>Statut</th><th class="num">Réel</th><th></th></tr>'+
+    l.map(function(e){return expRow(e,adm)}).join('')+'</table></div>';
+  h+='</div>';
+  if(adm&&l.length){
+    var ids=[];l.forEach(function(e){if(e.statut!=='Rejeté'&&ids.indexOf(e.dossierId)<0)ids.push(e.dossierId)});
+    h+='<div class="panel"><h3>Récapitulatif par activité</h3><div class="tbl m"><table><tr><th>Activité</th><th class="num">À valider</th><th class="num">Validé</th><th class="num">Réel</th></tr>';
+    ids.forEach(function(id){var x=l.filter(function(e){return e.dossierId===id});
+      h+='<tr><td><span class="dot" style="--c:'+esc(dossier(id).couleur)+'"></span> '+esc(dossier(id).nom)+'</td><td class="num">'+fmtF(sumBy(x,function(e){return e.statut==='Proposé'?e.prevu:0}))+'</td>'+
+        '<td class="num">'+fmtF(sumBy(x,function(e){return e.statut==='Validé'?e.prevu:0}))+'</td><td class="num">'+fmtF(sumBy(x,function(e){return e.statut==='Validé'?e.reel:0}))+'</td></tr>'});
+    h+='</table></div></div>';
+  }
+  if(adm&&S.budgets){
+    var bl=S.budgets.filter(function(b){return b.actif||b.engage||b.propose});
+    h+='<div class="panel"><h3>Budget des activités (toutes semaines)</h3><p class="sub">Engagé = frais validés (montant réel s\'il est saisi, sinon montant prévu). Le budget se fixe dans la fiche de l\'activité.</p>'+
+      '<div class="tbl m"><table><tr><th>Activité</th><th class="num">Budget</th><th class="num">En attente</th><th class="num">Engagé</th><th class="num">Dont réel</th><th class="num">Reste</th><th></th></tr>';
+    bl.forEach(function(b){var q=b.budget?Math.round(100*b.engage/b.budget):0;
+      h+='<tr><td><span class="dot" style="--c:'+esc(b.couleur)+'"></span> '+esc(b.nom)+(b.budget?'<div class="bar" style="--c:'+(q>100?'var(--danger)':q>85?'var(--warn)':'var(--ok)')+';margin-top:4px;max-width:180px"><i style="width:'+Math.min(100,q)+'%"></i></div>':'')+'</td>'+
+        '<td class="num">'+(b.budget==null?'—':fmtF(b.budget))+'</td><td class="num">'+fmtF(b.propose)+'</td><td class="num">'+fmtF(b.engage)+'</td><td class="num">'+fmtF(b.reel)+'</td>'+
+        '<td class="num" style="'+(b.reste<0?'color:var(--danger);font-weight:700':'')+'">'+(b.reste==null?'—':fmtF(b.reste))+'</td>'+
+        '<td class="acts2"><button class="btn small" data-a="dos-edit" data-id="'+esc(b.id)+'">Budget</button></td></tr>'});
+    h+='</table></div></div>';
+  }
+  return h;
+}
+function findExp(id){for(var i=0;i<(S.fin||[]).length;i++)if(S.fin[i].id===id)return S.fin[i]}
+function expForm(e){
+  var isNew=!e,adm=isAdmin();
+  e=e||{id:'',tacheId:'',dossierId:'',userId:S.me.id,date:todayIso(),categorie:'Transport',libelle:'',prevu:''};
+  var dosOpts='<option value="">— Choisir —</option>'+S.dossiers.filter(function(x){return x.actif||x.id===e.dossierId}).map(function(x){return'<option value="'+esc(x.id)+'"'+(x.id===e.dossierId?' selected':'')+'>'+esc(x.nom)+'</option>'}).join('');
+  var who=S.users.filter(function(x){return x.actif||x.id===e.userId}).map(function(x){return'<option value="'+esc(x.id)+'"'+(x.id===e.userId?' selected':'')+'>'+esc(x.nom)+'</option>'}).join('');
+  openModal('<div class="box"><h1>'+(isNew?'Nouveau frais':'Modifier le frais')+'</h1><form id="ef">'+
+    (e.tacheId?'<p class="sub">Tâche : '+esc(e.tache)+' · '+esc(dossier(e.dossierId).nom)+'</p>':'<label>Activité</label><select id="edo">'+dosOpts+'</select>'+
+      (adm?'<label>Personne</label><select id="eu">'+who+'</select>':''))+
+    '<div class="row"><div><label>Date</label><input id="eda" type="date" value="'+esc(e.date)+'"></div><div><label>Catégorie</label><select id="eca">'+
+      S.cats.map(function(c){return'<option'+(c===e.categorie?' selected':'')+'>'+esc(c)+'</option>'}).join('')+'</select></div></div>'+
+    '<label>Libellé</label><input id="eli" value="'+esc(e.libelle)+'" required maxlength="200" placeholder="Ex. : per diem 3 enquêteurs × 2 jours">'+
+    '<label>Montant prévu (FCFA)</label><input id="epr" inputmode="numeric" value="'+esc(e.prevu)+'" required>'+
+    (adm&&isNew?'<label style="display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="eval" checked style="width:auto"> Valider directement</label>':'')+
+    '<div class="err" id="ee"></div><div class="acts">'+(isNew?'':'<button class="btn" type="button" id="edel">Supprimer</button>')+
+    '<div class="right"><button class="btn" type="button" id="ex">Annuler</button><button class="btn primary" id="es" type="submit">Enregistrer</button></div></div></form></div>');
+  $('ex').onclick=closeModal;
+  $('ef').onsubmit=function(ev){ev.preventDefault();
+    var obj={id:e.id,tacheId:e.tacheId,dossierId:e.tacheId?e.dossierId:$('edo').value,userId:adm&&!e.tacheId?$('eu').value:e.userId,date:$('eda').value,
+      categorie:$('eca').value,libelle:$('eli').value,prevu:$('epr').value.replace(/[\s.]/g,''),valider:adm&&isNew&&$('eval').checked};
+    if(!obj.dossierId){$('ee').textContent='Choisissez une activité.';return}
+    $('es').disabled=true;
+    api('apiSaveExpense',S.token,obj).then(function(){closeModal();toast(adm?'Frais enregistré.':'Frais envoyé pour validation.');loadTab()}).catch(function(er){$('ee').textContent=er.message;$('es').disabled=false});
+  };
+  if(!isNew){var b=$('edel');b.onclick=function(){if(!b.dataset.ok){b.dataset.ok=1;b.textContent='Confirmer la suppression';b.classList.add('danger');return}
+    api('apiDeleteExpense',S.token,e.id).then(function(){closeModal();toast('Frais supprimé.');loadTab()}).catch(function(er){$('ee').textContent=er.message})}}
+}
+function reelForm(e){
+  openModal('<div class="box"><h1>Dépense réelle</h1><p>'+esc(e.categorie)+' · '+esc(e.libelle)+'<br>Montant prévu validé : <b>'+fmtF(e.prevu)+'</b></p><form id="rf">'+
+    '<div class="row"><div><label>Montant réel (FCFA)</label><input id="rre" inputmode="numeric" value="'+esc(e.reel==null?'':e.reel)+'" required></div>'+
+    '<div><label>Date de la dépense</label><input id="rda" type="date" value="'+esc(e.dateReel||todayIso())+'"></div></div>'+
+    '<label>Justificatif (n° de reçu / facture, fournisseur)</label><input id="rju" value="'+esc(e.justif)+'" maxlength="300" placeholder="Ex. : reçu n° 0452 – Station Total Bohicon">'+
+    '<p class="note" style="margin-top:10px">Remettez la pièce justificative originale à la comptabilité.</p>'+
+    '<div class="err" id="rer"></div><div class="acts"><div class="right"><button class="btn" type="button" id="rx">Annuler</button><button class="btn primary" id="rs" type="submit">Enregistrer</button></div></div></form></div>');
+  $('rx').onclick=closeModal;
+  $('rf').onsubmit=function(ev){ev.preventDefault();$('rs').disabled=true;
+    api('apiSaveExpense',S.token,{id:e.id,mode:'reel',reel:$('rre').value.replace(/[\s.]/g,''),dateReel:$('rda').value,justif:$('rju').value})
+      .then(function(){closeModal();toast('Dépense réelle enregistrée.');loadTab()}).catch(function(er){$('rer').textContent=er.message;$('rs').disabled=false})};
+}
+function decide(ids,decision,com){
+  return api('apiDecideExpenses',S.token,ids,decision,com||'').then(function(r){toast(decision==='Validé'?r.traites+' frais validé(s).':'Frais rejeté.');loadTab()}).catch(function(er){toast(er.message)});
+}
+function rejectForm(e){
+  openModal('<div class="box"><h1>Rejeter ce frais ?</h1><p>'+esc(user(e.userId).nom)+' · '+esc(e.libelle)+' · '+fmtF(e.prevu)+'</p>'+
+    '<label>Motif (visible par la personne)</label><input id="jmo" maxlength="300" placeholder="Ex. : montant trop élevé, à revoir">'+
+    '<div class="acts"><div class="right"><button class="btn" id="jx">Annuler</button><button class="btn danger" id="jok">Rejeter</button></div></div></div>');
+  $('jx').onclick=closeModal;$('jok').onclick=function(){var c=$('jmo').value;closeModal();decide([e.id],'Rejeté',c)};
+}
+function exportFin(){
+  var l=S.fin||[],mon=S.monday;
+  var rows=[['Date','Personne','Activité','Tâche','Catégorie','Libellé','Montant prévu','Statut','Montant réel','Écart','Justificatif','Motif de rejet']];
+  l.forEach(function(e){rows.push([e.date,user(e.userId).nom,dossier(e.dossierId).nom,e.tache,e.categorie,e.libelle,e.prevu,e.statut==='Proposé'?'À valider':e.statut,e.reel==null?'':e.reel,e.reel==null?'':e.reel-e.prevu,e.justif,e.commentaire])});
+  rows.push([]);rows.push(['','','','','','TOTAL VALIDÉ (à décaisser)',sumBy(l,function(e){return e.statut==='Validé'?e.prevu:0})]);
+  rows.push(['','','','','','TOTAL À VALIDER',sumBy(l,function(e){return e.statut==='Proposé'?e.prevu:0})]);
+  rows.push(['','','','','','TOTAL RÉEL','','',sumBy(l,function(e){return e.statut==='Validé'?e.reel:0})]);
+  var csv='﻿'+rows.map(function(r){return r.map(function(c){c=String(c==null?'':c);return/[;"\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c}).join(';')}).join('\r\n');
+  var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+  a.download='demande-de-fonds-semaine-'+iso(mon)+'.csv';document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},1000);
+}
+
 /* ---------- administration ---------- */
 function adminHTML(){
   var h='<div class="panel"><h3>Utilisateurs <button class="btn small primary" data-a="user-new">+ Ajouter</button></h3><div class="tbl"><table><tr><th>Nom</th><th>Rôle</th><th>État</th><th>Visage</th><th></th></tr>';
@@ -659,12 +863,13 @@ function dosForm(d){
     '<label>Responsable (peut attribuer des tâches à l\'équipe)</label><select id="dr">'+uo+'</select>'+
     '<div class="row"><div><label>Début</label><input id="db" type="date" value="'+esc(d.debut)+'"></div><div><label>Échéance</label><input id="dd" type="date" value="'+esc(d.echeance)+'"></div></div>'+
     '<label>Description</label><textarea id="dde" maxlength="1000">'+esc(d.description)+'</textarea>'+
+    '<label>Budget de l\'activité (FCFA, facultatif)</label><input id="dbg" inputmode="numeric" value="'+esc(d.budget==null?'':d.budget)+'" placeholder="Ex. : 2500000">'+
     '<div class="row"><div><label>Couleur</label><input id="dc" type="color" value="'+esc(d.couleur)+'" style="height:40px;padding:3px"></div>'+
     '<div><label>État</label><select id="da"><option value="1">Active</option><option value="0"'+(d.actif?'':' selected')+'>Archivée</option></select></div></div>'+
     '<div class="err" id="de"></div><div class="acts"><div class="right"><button class="btn" type="button" id="dx">Annuler</button><button class="btn primary" id="ds" type="submit">Enregistrer</button></div></div></form></div>');
   $('dx').onclick=closeModal;
   $('df').onsubmit=function(ev){ev.preventDefault();$('ds').disabled=true;
-    api('apiSaveDossier',S.token,{id:isNew?'':d.id,nom:$('dn').value,responsable:$('dr').value,debut:$('db').value,echeance:$('dd').value,description:$('dde').value,couleur:$('dc').value,actif:$('da').value==='1'})
+    api('apiSaveDossier',S.token,{id:isNew?'':d.id,nom:$('dn').value,responsable:$('dr').value,debut:$('db').value,echeance:$('dd').value,description:$('dde').value,budget:$('dbg').value.replace(/\s/g,''),couleur:$('dc').value,actif:$('da').value==='1'})
       .then(function(){closeModal();toast('Activité enregistrée.');load()}).catch(function(e){$('de').textContent=e.message;$('ds').disabled=false})};
 }
 
@@ -707,6 +912,8 @@ function taskForm(t,preset){
       '<div class="acts"><div class="right"><button class="btn" id="tx">Fermer</button></div></div></div>');
     $('tx').onclick=closeModal;return;
   }
+  var showFrais=isNew||t.userId===S.me.id||isAdmin(),pending=[];
+  if(!S.cats.length)S.cats=['Transport','Carburant','Per diem / restauration','Hébergement','Communication','Impression / reprographie','Fournitures','Enquêteurs / prestataires','Autres'];
   var dosOpts=S.dossiers.filter(function(x){return x.actif||x.id===t.dossierId}).map(function(x){return'<option value="'+esc(x.id)+'"'+(x.id===t.dossierId?' selected':'')+'>'+esc(x.nom)+'</option>'}).join('');
   if(!t.dossierId)dosOpts='<option value="" selected>— Choisir une activité —</option>'+dosOpts;
   var whoOpts=S.users.filter(function(x){return x.actif||x.id===t.userId}).map(function(x){return'<option value="'+esc(x.id)+'"'+(x.id===t.userId?' selected':'')+'>'+esc(x.nom)+'</option>'}).join('');
@@ -720,11 +927,46 @@ function taskForm(t,preset){
     '<div class="row"><div><label>Créneau</label><select id="fc">'+CRENEAUX.map(function(c){return'<option'+(c===t.creneau?' selected':'')+'>'+c+'</option>'}).join('')+'</select></div>'+
     '<div><label>Statut</label><select id="fs">'+STATUTS.map(function(s){return'<option'+(s===t.statut?' selected':'')+'>'+s+'</option>'}).join('')+'</select></div></div>'+
     '<label>Note</label><textarea id="fn" maxlength="1000" placeholder="Ex. : en attente des données de la Mairie">'+esc(t.note)+'</textarea>'+
+    (showFrais?'<div class="frais"><label>Frais prévus (soumis à validation)</label><div id="flist"><div class="empty">Chargement…</div></div>'+
+      '<div class="fadd"><select id="fcat">'+S.cats.map(function(c){return'<option>'+esc(c)+'</option>'}).join('')+'</select>'+
+      '<input id="flib" placeholder="Libellé (ex. : carburant Cotonou–Djougou)" maxlength="200"><input id="fmt" inputmode="numeric" placeholder="Montant FCFA">'+
+      '<button class="btn small" type="button" id="faddb">+ Ajouter</button></div><div class="err" id="ferr" style="min-height:0"></div></div>':'')+
+    (!isNew&&S.rel[t.id]?'<p class="sub" style="margin-top:8px">🔔 Relancé '+S.rel[t.id].n+' fois · dernière relance le '+esc(S.rel[t.id].date.slice(8,10)+'/'+S.rel[t.id].date.slice(5,7))+
+      (t.userId!==S.me.id?(S.rel[t.id].vu?' · vue le '+esc((S.rel[t.id].vuLe||'').slice(8,10)+'/'+(S.rel[t.id].vuLe||'').slice(5,7)):' · pas encore vue'):'')+'</p>':'')+
     '<div class="err" id="fe"></div><div class="acts">'+(isNew?'':'<button class="btn" type="button" id="fdel">Supprimer</button>')+
+    (!isNew&&t.userId!==S.me.id&&canManage(t.dossierId)&&t.statut!=='Fait'?'<button class="btn" type="button" id="frel">🔔 Relancer</button>':'')+
     '<div class="right"><button class="btn" type="button" id="fx">Annuler</button><button class="btn primary" id="fsv" type="submit">Enregistrer</button></div></div></form></div>');
   function upd(){var m=canManage($('fdo').value);$('fuw').classList.toggle('hidden',!m);if(!m)$('fu').value=isNew?S.me.id:t.userId}
   $('fdo').onchange=upd;upd();
   $('fx').onclick=closeModal;
+  if(showFrais){
+    var lines=[];
+    var drawF=function(){
+      var all=lines.concat(pending),tot=all.reduce(function(x,e){return x+(e.prevu||0)},0);
+      $('flist').innerHTML=all.length?all.map(function(e,i){
+        var canDel=!e.id||isAdmin()||e.statut!=='Validé';
+        return'<div class="fline"><span>'+esc(e.categorie)+' · '+esc(e.libelle)+'</span><b>'+fmtF(e.prevu)+'</b>'+stBadge(e.statut||'À envoyer')+
+          (canDel?'<button type="button" class="icon" data-fdel="'+i+'" title="Retirer">×</button>':'')+'</div>'}).join('')+
+        '<div class="fline" style="border:none"><span>Total</span><b>'+fmtF(tot)+'</b></div>':'<div class="empty">Aucun frais.</div>';
+      [].forEach.call($('flist').querySelectorAll('[data-fdel]'),function(b){b.onclick=function(){
+        var e=all[+b.dataset.fdel];
+        if(!e.id){pending.splice(pending.indexOf(e),1);drawF();return}
+        api('apiDeleteExpense',S.token,e.id).then(function(){lines.splice(lines.indexOf(e),1);drawF()}).catch(function(er){$('ferr').textContent=er.message});
+      }});
+    };
+    if(isNew)drawF();
+    else api('apiExpenses',S.token,'','',t.id).then(function(r){lines=r.lignes;drawF()}).catch(function(er){$('flist').innerHTML='<div class="err">'+esc(er.message)+'</div>'});
+    $('faddb').onclick=function(){
+      var e={categorie:$('fcat').value,libelle:$('flib').value.trim(),prevu:Math.round(Number($('fmt').value.replace(/[\s.]/g,'').replace(',','.')))};
+      $('ferr').textContent='';
+      if(!e.libelle){$('ferr').textContent='Indiquez un libellé.';return}
+      if(!(e.prevu>0)){$('ferr').textContent='Indiquez un montant valide.';return}
+      $('flib').value='';$('fmt').value='';
+      if(isNew){pending.push(e);drawF();return}
+      e.tacheId=t.id;
+      api('apiSaveExpense',S.token,e).then(function(r){lines.push(r);drawF()}).catch(function(er){$('ferr').textContent=er.message});
+    };
+  }
   if(isNew)setTimeout(function(){$('ft').focus()},50);
   $('tf').onsubmit=function(ev){
     ev.preventDefault();
@@ -732,9 +974,12 @@ function taskForm(t,preset){
     if($('fdf').value&&$('fdf').value<$('fda').value){$('fe').textContent='La date de fin doit être après la date de début.';return}
     $('fsv').disabled=true;
     var obj={id:t.id,userId:$('fu').value,titre:$('ft').value,detail:$('fd').value,dossierId:$('fdo').value,date:$('fda').value,dateFin:$('fdf').value,creneau:$('fc').value,statut:$('fs').value,note:$('fn').value};
-    api('apiSaveTask',S.token,obj).then(function(){closeModal();toast('Tâche enregistrée.');load()})
+    api('apiSaveTask',S.token,obj).then(function(saved){
+      return pending.reduce(function(pr,e){return pr.then(function(){return api('apiSaveExpense',S.token,Object.assign({tacheId:saved.id},e))})},Promise.resolve());
+    }).then(function(){closeModal();toast(pending.length?'Tâche et frais enregistrés (frais envoyés pour validation).':'Tâche enregistrée.');pending=[];load()})
       .catch(function(e){$('fe').textContent=e.message;$('fsv').disabled=false});
   };
+  if($('frel'))$('frel').onclick=function(){relanceForm([t])};
   if(!isNew){var b=$('fdel');b.onclick=function(){
     if(!b.dataset.ok){b.dataset.ok=1;b.textContent='Confirmer la suppression';b.classList.add('danger');return}
     b.disabled=true;
@@ -745,7 +990,7 @@ function taskForm(t,preset){
 function openModal(html){var m=$('modal');m.innerHTML=html;m.classList.remove('hidden')}
 function closeModal(){stopCam();var m=$('modal');m.classList.add('hidden');m.innerHTML=''}
 function findTask(id){
-  var all=S.tasks.concat(S.actTasks||[]);
+  var all=S.tasks.concat(S.actTasks||[],(S.mine&&S.mine.tasks)||[]);
   for(var i=0;i<all.length;i++)if(all[i].id===id)return all[i];
 }
 
@@ -781,6 +1026,16 @@ document.addEventListener('click',function(e){
   else if(a==='enroll')doEnroll();
   else if(a==='pointer')doPointage(el.dataset.v);
   else if(a==='csv')exportCsv();
+  else if(a==='fincsv')exportFin();
+  else if(a==='relvu'){api('apiRelanceVue',S.token,id).then(function(){toast('Relance marquée comme vue.');load()}).catch(function(er){toast(er.message)})}
+  else if(a==='allech'){S.allEch=true;renderMain()}
+  else if(a==='rellate'){relanceForm((S.actTasks||[]).filter(function(t){return isLate(t)&&t.userId!==S.me.id}))}
+  else if(a==='exp-new')expForm(null);
+  else if(a==='exp-edit'){var x1=findExp(id);if(x1)expForm(x1)}
+  else if(a==='exp-reel'){var x2=findExp(id);if(x2)reelForm(x2)}
+  else if(a==='exp-ok')decide([id],'Validé');
+  else if(a==='exp-no'){var x3=findExp(id);if(x3)rejectForm(x3)}
+  else if(a==='exp-okall')decide((S.fin||[]).filter(function(e){return e.statut==='Proposé'}).map(function(e){return e.id}),'Validé');
   else if(a==='toggle'){
     var tk2=findTask(id);if(!tk2)return;
     var old=tk2.statut,nw=el.checked?'Fait':(old==='Fait'?'À faire':old);
@@ -804,7 +1059,7 @@ setInterval(function(){if(!document.hidden&&S.token&&S.me&&$('modal').classList.
 
 /* ---------- démarrage ---------- */
 S.tab=ls('pirc_tab')||'mine';
-if(['mine','acts','team','pres','admin'].indexOf(S.tab)<0)S.tab='mine';
+if(['mine','acts','team','fin','pres','admin'].indexOf(S.tab)<0)S.tab='mine';
 S.token=ls('pirc_token');
 if(S.token){S.monday=mondayOf(new Date());load()}else renderLogin();
 })();
