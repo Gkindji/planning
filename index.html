@@ -215,18 +215,28 @@ function permHelp(kind,retry){
   openModal(h);$('hx').onclick=closeModal;if(retry)$('hr').onclick=function(){closeModal();retry()};
 }
 
+var READ_FN=/^api(UserNames|Data|MyTasks|Activities|Activity|PresenceMe|PresenceDay|PresenceMonth|Sites|Expenses|Budgets)$/;
 function api(name){
-  var args=[].slice.call(arguments,1);
+  var args=[].slice.call(arguments,1),tries=READ_FN.test(name)?3:1;
   busy(1);
-  return fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({fn:name,args:args})})
-    .then(function(r){return r.json()})
-    .then(function(r){
+  function call(n){
+    var ctl=window.AbortController?new AbortController():null,tm=setTimeout(function(){ctl&&ctl.abort()},60000);
+    return fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({fn:name,args:args}),signal:ctl?ctl.signal:undefined})
+      .then(function(r){clearTimeout(tm);return r.text()})
+      .then(function(t){try{return JSON.parse(t)}catch(e){var er=new Error('BAD');er.net=true;er.detail=String(t||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim().slice(0,160);throw er}},function(){clearTimeout(tm);var er=new Error('NET');er.net=true;throw er})
+      .catch(function(e){if(e.net&&n>1)return wait(2000*(tries-n+1)).then(function(){return call(n-1)});throw e});
+  }
+  return call(tries).then(function(r){
       busy(-1);
       if(r&&r.ok)return r.data;
       var m=(r&&r.error)||'Erreur inconnue.';
       if(/SESSION/.test(m)){logoutLocal();toast('Session expirée, reconnectez-vous.');throw new Error('SESSION')}
       throw new Error(m.replace(/^Error:\s*/,''));
-    },function(){busy(-1);throw new Error('Connexion impossible. Vérifiez votre connexion internet et réessayez.')});
+    },function(e){busy(-1);
+      var er=new Error(navigator.onLine===false?'Pas de connexion internet sur cet appareil. Vérifiez les données mobiles ou le WiFi, puis réessayez.':
+        e.message==='BAD'?'Le serveur de l\'application est momentanément surchargé. Patientez une minute et réessayez.':
+        'Le serveur de l\'application ne répond pas. Vérifiez votre connexion, patientez une minute et réessayez.');
+      er.net=true;er.detail=e.detail||'';throw er});
 }
 
 /* ---------- connexion ---------- */
@@ -509,10 +519,11 @@ function presHTML(){
   h+='<p class="sub" style="margin-top:10px">Le pointage vérifie votre visage et votre présence sur un lieu autorisé (position GPS ou WiFi du bureau). Arrivée attendue : '+esc(p.heureLimite)+'.</p></div>';
   if(isAdmin()&&S.day){
     var d=S.day;
-    h+='<div class="panel"><h3>Registre du jour <input type="date" id="dayin" value="'+esc(d.date)+'" style="width:auto"></h3><div class="tbl"><table><tr><th>Nom</th><th>Arrivée</th><th>Départ</th><th>Travail (hors pause)</th><th>Lieu</th><th>Visage</th></tr>';
+    h+='<div class="panel"><h3>Registre du jour <input type="date" id="dayin" value="'+esc(d.date)+'" style="width:auto"></h3><div class="tbl"><table><tr><th>Nom</th><th>Arrivée</th><th>Départ</th><th>Travail (hors pause)</th><th>Lieu</th><th>Visage</th><th></th></tr>';
     d.lignes.forEach(function(l){
       h+='<tr><td><span class="dot" style="--c:'+esc(l.couleur)+'"></span> '+esc(l.nom)+'</td><td>'+(l.arrivee?esc(l.arrivee)+(l.retard?' <span class="st late">retard</span>':''):'<span style="color:var(--muted)">absent</span>')+'</td>'+
-        '<td>'+(esc(l.depart)||'—')+'</td><td>'+(l.duree!=null?fmtDur(l.duree)+(l.duree<d.heuresJour*60?' <span class="st late">&lt; '+d.heuresJour+' h</span>':''):'—')+'</td><td>'+(esc(l.site)||'—')+(l.mode==='WiFi'?' <span class="st range">WiFi</span>':'')+'</td><td>'+(l.visage?'enregistré':'<span style="color:var(--muted)">non</span>')+'</td></tr>';
+        '<td>'+(esc(l.depart)||'—')+'</td><td>'+(l.duree!=null?fmtDur(l.duree)+(l.duree<d.heuresJour*60?' <span class="st late">&lt; '+d.heuresJour+' h</span>':''):'—')+'</td><td>'+(esc(l.site)||'—')+(l.mode==='WiFi'?' <span class="st range">WiFi</span>':l.mode==='Manuel'?' <span class="st range">manuel</span>':'')+'</td><td>'+(l.visage?'enregistré':'<span style="color:var(--muted)">non</span>')+'</td>'+
+        '<td class="acts2"><button class="btn small" data-a="manpres" data-id="'+esc(l.userId)+'">Saisir</button></td></tr>';
     });
     h+='</table></div>';
     if(d.refus.length){
@@ -551,17 +562,25 @@ function getPos(tmo){
   });
 }
 var FACE={loading:null};
+var FA_SRC=[{js:'face-api.js',m:location.href.replace(/[?#].*$/,'').replace(/[^\/]*$/,'')},{js:FA_BASE+'/dist/face-api.js',m:FA_BASE+'/model/'},{js:'https://unpkg.com/@vladmandic/face-api@1.7.15/dist/face-api.js',m:'https://unpkg.com/@vladmandic/face-api@1.7.15/model/'}];
+function loadScript(src,ms){
+  return new Promise(function(res,rej){
+    var s=document.createElement('script'),t=setTimeout(function(){s.onload=s.onerror=null;s.remove();rej(new Error('timeout'))},ms);
+    s.src=src;s.onload=function(){clearTimeout(t);res()};s.onerror=function(){clearTimeout(t);s.remove();rej(new Error('load'))};
+    document.head.appendChild(s);
+  });
+}
+function loadModels(m){return Promise.all([faceapi.nets.tinyFaceDetector.loadFromUri(m),faceapi.nets.faceLandmark68TinyNet.loadFromUri(m),faceapi.nets.faceRecognitionNet.loadFromUri(m)])}
 function loadFace(){
   if(FACE.loading)return FACE.loading;
-  FACE.loading=new Promise(function(res,rej){
-    if(window.faceapi){res();return}
-    var s=document.createElement('script');s.src=FA_BASE+'/dist/face-api.js';s.onload=res;
-    s.onerror=function(){rej(new Error('Impossible de charger la reconnaissance faciale. Vérifiez votre connexion.'))};
-    document.head.appendChild(s);
-  }).then(function(){
-    var m=FA_BASE+'/model/';
-    return Promise.all([faceapi.nets.tinyFaceDetector.loadFromUri(m),faceapi.nets.faceLandmark68TinyNet.loadFromUri(m),faceapi.nets.faceRecognitionNet.loadFromUri(m)]);
-  }).catch(function(e){FACE.loading=null;throw e});
+  var i=0;
+  function tryOne(){
+    var src=FA_SRC[i];
+    return (window.faceapi?Promise.resolve():loadScript(src.js,60000)).then(function(){return loadModels(src.m)})
+      .catch(function(e){i++;if(i<FA_SRC.length)return tryOne();
+        throw new Error('Impossible de charger la reconnaissance faciale (fichiers du visage). Vérifiez votre connexion internet puis réessayez.')});
+  }
+  FACE.loading=tryOne().catch(function(e){FACE.loading=null;throw e});
   return FACE.loading;
 }
 function stopCam(){if(S.stream){S.stream.getTracks().forEach(function(t){t.stop()});S.stream=null}}
@@ -639,7 +658,7 @@ function doEnroll(){
 }
 
 function doPointage(type){
-  var lbl='Pointer mon '+(type==='Arrivée'?'arrivée':'départ'),pos=null,ip='',geoErr=null;
+  var lbl='Pointer mon '+(type==='Arrivée'?'arrivée':'départ'),pos=null,ip='',geoErr=null,args=null;
   preflight(true).then(function(){
     openModal('<div class="box"><h1>'+lbl+'</h1><p>Vérification de votre position et du réseau…</p></div>');
     loadFace().catch(function(){});
@@ -655,15 +674,45 @@ function doPointage(type){
     return captureFace(lbl,3,'Regardez la caméra…');
   }).then(function(descs){
     openModal('<div class="box"><p>Vérification…</p></div>');
-    return api('apiPointer',S.token,type,pos?{lat:pos.lat,lng:pos.lng,acc:pos.acc}:null,mean(descs),ip);
+    args=[S.token,type,pos?{lat:pos.lat,lng:pos.lng,acc:pos.acc}:null,mean(descs),ip];
+    return api.apply(null,['apiPointer'].concat(args));
   }).then(function(r){
     var msg='Lieu : '+r.site+(r.mode==='WiFi'?' (WiFi du bureau)':'')+'.';
     showResult(true,(type==='Arrivée'?'Arrivée enregistrée':'Départ enregistré')+' à '+r.heure,msg);loadTab();
   }).catch(function(e){
     if(failFace(e,function(){doPointage(type)}))return;
+    if(e.net&&S.token){
+      openModal('<div class="box"><p>La réponse du serveur n\'est pas arrivée. Vérification de votre pointage…</p></div>');
+      var okMsg=function(h){showResult(true,(type==='Arrivée'?'Arrivée enregistrée':'Départ enregistré')+' à '+h,'Le pointage a bien été pris en compte.');loadTab()};
+      return wait(3000).then(function(){return api('apiPresenceMe',S.token)}).then(function(p){
+        var done=type==='Arrivée'?p.arrivee:p.depart;
+        if(done){okMsg(done.heure);return}
+        if(!args)throw e;
+        openModal('<div class="box"><p>Nouvel essai d\'enregistrement…</p></div>');
+        return wait(2000).then(function(){return api.apply(null,['apiPointer'].concat(args))}).then(function(r){okMsg(r.heure)});
+      }).catch(function(e2){
+        if(e2&&e2.message==='SESSION')return;
+        var m=(e2&&e2.message)||e.message,d=(e2&&e2.detail)||e.detail;
+        showResult(false,'Pointage non enregistré',m+(d?' (détail technique : '+d+')':'')+' Si le problème persiste, prévenez l\'administrateur : il peut saisir votre heure.');loadTab();
+      });
+    }
     if(geoErr&&geoErr.perm&&/hors zone|non vérifiée/i.test(e.message)){permHelp('geo',function(){doPointage(type)});return}
     showResult(false,'Pointage refusé',e.message);loadTab();
   });
+}
+
+/* ---------- saisie manuelle de présence ---------- */
+function manualForm(uid){
+  var l=(S.day.lignes||[]).filter(function(x){return x.userId===uid})[0]||{};
+  openModal('<div class="box"><h1>Saisie manuelle</h1><p>'+esc(l.nom)+' · '+fmtDay(parseIso(S.day.date))+'</p>'+
+    '<div class="row"><div><label>Arrivée</label><input type="time" id="marr" value="'+esc(l.arrivee||'')+'"></div><div><label>Départ</label><input type="time" id="mdep" value="'+esc(l.depart||'')+'"></div></div>'+
+    '<label>Motif</label><input id="mmot" maxlength="200" placeholder="Ex. : panne de la plateforme, présence constatée" value="">'+
+    '<p class="sub" style="margin-top:6px">La saisie est marquée « manuel » dans le registre, avec votre nom. Laissez une heure vide pour l\'effacer.</p>'+
+    '<div class="err" id="merr"></div><div class="acts"><div class="right"><button class="btn" id="mx">Annuler</button><button class="btn primary" id="mok">Enregistrer</button></div></div></div>');
+  $('mx').onclick=closeModal;
+  $('mok').onclick=function(){$('mok').disabled=true;
+    api('apiManualPresence',S.token,uid,S.day.date,$('marr').value,$('mdep').value,$('mmot').value).then(function(){closeModal();toast('Présence enregistrée.');loadTab()})
+      .catch(function(e){$('merr').textContent=e.message;$('mok').disabled=false})};
 }
 
 /* ---------- relances ---------- */
@@ -1027,6 +1076,7 @@ document.addEventListener('click',function(e){
   else if(a==='pointer')doPointage(el.dataset.v);
   else if(a==='csv')exportCsv();
   else if(a==='fincsv')exportFin();
+  else if(a==='manpres')manualForm(id);
   else if(a==='relvu'){api('apiRelanceVue',S.token,id).then(function(){toast('Relance marquée comme vue.');load()}).catch(function(er){toast(er.message)})}
   else if(a==='allech'){S.allEch=true;renderMain()}
   else if(a==='rellate'){relanceForm((S.actTasks||[]).filter(function(t){return isLate(t)&&t.userId!==S.me.id}))}
